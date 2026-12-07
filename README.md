@@ -1,210 +1,98 @@
-# Sagatoyai - AI-Powered Plush Toys Platform
+# Sagatoy: AI voice platform for plush toys
 
-**The First AI-Powered Plush Toy Platform in Sweden and EU**
+Sagatoy is a voice backend and device prototype for talking plush toys. A child presses a button and speaks; the toy transcribes the speech, generates a child-safe answer or story with an LLM, and replies with synthesised Swedish or English speech.
 
-Sagatoyai brings artificial intelligence to traditional plush toys, creating interactive companions that can talk, tell stories, answer questions, and engage with children through natural conversation.
+Website: https://sagatoy.com
 
-🌐 **Live**: https://sagatoy.com
+## Features
 
-## ✅ Recent Achievements
+- **Voice pipeline**: speech-to-text (Whisper), LLM response, text-to-speech (Edge TTS with Swedish and English voices tuned for children)
+- **LLM fallback chain**: Groq, then Gemini, then a local Ollama model
+- **Child safety**: content filter and conversation context per session
+- **Story library**: Swedish children's story series (T-Rex, Kanin, Delfin), generated with `backend/scripts/generate_stories.py`
+- **Device auth**: JWT tokens per device; optional MQTT messaging to devices
+- **Weather** endpoint for simple Q&A
+- **Raspberry Pi 4 prototype client** (`pi/`): push-to-talk button, vibration feedback, whisper.cpp, offline fallback to Ollama, Piper/edge-tts output
+- **Landing page** (`frontend/`): Next.js site with a waitlist, deployed on Cloudflare Pages with an R2 bucket for sign-ups
 
-- **VPS Deployed**: Backend running on secured VPS at sagatoy.com
-- **SSH 2FA Security**: Two-factor authentication with Google Authenticator
-- **SSL/TLS**: HTTPS with auto-renewing Let's Encrypt certificates
-- **Swedish Stories**: 12 pre-generated Swedish children's stories (T-Rex, Kanin, Delfin series)
-- **Multi-LLM Support**: Groq, Gemini, and Ollama fallback chain
-- **Edge TTS**: Swedish and English voice synthesis optimized for children
-
-## 🏗️ Architecture
-
-```
-┌─────────────────┐     ┌──────────────────────────────────────┐
-│   Plush Toy     │     │         VPS (sagatoy.com)            │
-│   ESP32-S3      │────▶│  Nginx ─▶ FastAPI ─▶ Redis           │
-│   + Mic/Speaker │     │           │                          │
-└─────────────────┘     │     ┌─────┴─────┐                    │
-                        │     ▼           ▼                    │
-                        │   Groq       Edge TTS                │
-                        │   Gemini     (Swedish/English)       │
-                        │   Whisper                            │
-                        └──────────────────────────────────────┘
-```
-
-## 📦 Project Structure
+## Architecture
 
 ```
-Sagatoyai/
-├── backend/                    # FastAPI backend
-│   ├── src/sagatoyai/
-│   │   ├── api/               # REST API endpoints
-│   │   ├── models/            # Data models
-│   │   └── services/          # STT, LLM, TTS services
-│   ├── stories/               # Pre-generated Swedish stories
-│   │   └── sv/
-│   │       ├── trex/          # T-Rex Adventures (4 stories)
-│   │       ├── kanin/         # Kanin and Friends (4 stories)
-│   │       └── delfin/        # Delfin the Helper (4 stories)
-│   ├── scripts/               # Utility scripts
-│   └── tests/                 # Test suite
-├── deploy/                    # Deployment scripts & configs
-│   ├── sagatoy.service        # Systemd service
-│   ├── nginx_config_sagatoy.conf
-│   └── *.sh                   # Setup & security scripts
-├── docs/                      # Documentation
-└── .kiro/specs/               # Feature specifications
+Toy device (Raspberry Pi 4 prototype; ESP32-S3 planned)
+   mic + speaker + button
+        |
+        v  HTTPS
+Nginx --> FastAPI backend (/api/v1)
+             |-- STT: Whisper
+             |-- LLM: Groq -> Gemini -> Ollama (fallback)
+             |-- TTS: Edge TTS (sv / en)
+             |-- Redis (sessions), MQTT (optional)
 ```
 
-## 🚀 VPS Deployment
+## Tech stack
 
-### Server Details
+- **Backend**: Python 3, FastAPI, Pydantic, Redis, python-jose (JWT), openai-whisper, Groq, Google Gemini, Ollama, edge-tts, aiomqtt, pytest + Hypothesis
+- **Device**: Raspberry Pi 4, whisper.cpp, Piper, PyAudio, GPIO
+- **Frontend**: Next.js 14, React, Tailwind CSS, Cloudflare Pages Functions, R2
+- **Ops**: systemd, Nginx, Let's Encrypt, Docker Compose (API, Redis, Mosquitto) in `backend/`
 
-- **Domain**: sagatoy.com
-- **SSH Port**: 1025 (non-standard for security)
-- **User**: harvard
-- **Security**: SSH key + 2FA (Google Authenticator)
+## Project structure
 
-### Quick Deploy
+```
+backend/     FastAPI app (src/sagatoyai: api, models, services), scripts, tests, Dockerfile
+pi/          Raspberry Pi voice loop, stress test and setup script
+frontend/    Next.js landing page and Cloudflare Pages Functions
+deploy/      systemd units, Nginx configs and VPS setup/hardening scripts
+docs/        Roadmap, voice settings, deployment, hardware and security guides
+.kiro/specs/ Requirements, design and task specs
+```
+
+## Running locally
 
 ```bash
-# SSH to VPS (requires 2FA code)
-ssh -p 1025 harvard@94.72.141.71
+git clone https://github.com/bluehawana/Sagatoy-AI-LLM-TTS-VPS.git
+cd Sagatoy-AI-LLM-TTS-VPS/backend
 
-# Navigate to project
-cd /var/www/sagatoy
-
-# Pull latest changes
-git pull origin main
-
-# Restart service
-sudo systemctl restart sagatoy
-
-# Check status
-sudo systemctl status sagatoy
-```
-
-### Test Endpoints
-
-```bash
-# Health check
-curl https://sagatoy.com/api/v1/health
-
-# Get auth token
-curl -X POST https://sagatoy.com/api/v1/auth/device \
-  -H "Content-Type: application/json" \
-  -d '{"device_id": "test-001", "device_secret": "secret"}'
-
-# Test conversation (use token from above)
-curl -X POST https://sagatoy.com/api/v1/conversation \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"session_id": "test-1", "audio_data": ""}'
-```
-
-## 🔐 VPS Security Setup
-
-The VPS is hardened with multiple security layers:
-
-### SSH + 2FA Configuration
-
-1. SSH key authentication only (no passwords)
-2. Google Authenticator 2FA required
-3. Non-standard SSH port (1025)
-4. Fail2Ban for brute-force protection
-
-### Firewall (UFW)
-
-```bash
-# Only these ports are open:
-- 1025/tcp (SSH)
-- 80/tcp (HTTP → redirects to HTTPS)
-- 443/tcp (HTTPS)
-```
-
-### SSL/TLS
-
-- Let's Encrypt certificates
-- Auto-renewal via Certbot
-- TLS 1.3 only
-
-## 🛠️ Local Development
-
-```bash
-# Clone
-git clone https://github.com/bluehawana/Sagatoyai.git
-cd Sagatoyai/backend
-
-# Setup
 python -m venv venv
-source venv/bin/activate  # or venv\Scripts\activate on Windows
+source venv/bin/activate
 pip install -e ".[dev]"
 
-# Configure
-cp .env.example .env
-# Edit .env with your API keys
-
-# Run
+cp .env.example .env        # fill in your own keys
 uvicorn sagatoyai.main:app --reload
 
-# Test
 pytest -v
 ```
 
-## 📖 Swedish Story Library
+### Environment variables
 
-12 pre-generated stories for children (3-10 years):
+Required: `SECRET_KEY`, `GOOGLE_API_KEY` (Gemini).
+Optional: `GROQ_API_KEY`, `OLLAMA_URL`, `REDIS_URL`, `LLM_MODEL`, `TTS_VOICE_SV`, `TTS_VOICE_EN`, `TTS_RATE`, `MQTT_ENABLED`, `MQTT_BROKER`, `MQTT_PORT`, `LOG_LEVEL`.
 
-| Series                | Stories                                  | Theme                 |
-| --------------------- | ---------------------------------------- | --------------------- |
-| **T-Rex Adventures**  | Stockholm, Gothenburg, Malmö, Copenhagen | Swedish geography     |
-| **Kanin and Friends** | Forest, Lake, River, Sea                 | Friendship & teamwork |
-| **Delfin the Helper** | Fishermen, Rescue, Swimming, Ocean       | Helping others        |
+## API
 
-Generate new stories:
+| Endpoint | Method | Description |
+|---|---|---|
+| `/api/v1/health` | GET | Health check |
+| `/api/v1/auth/device` | POST | Device authentication, returns JWT tokens |
+| `/api/v1/conversation` | POST | Voice conversation turn (audio in, text and audio out) |
+| `/api/v1/weather` | GET | Weather information |
 
-```bash
-cd backend
-python scripts/generate_stories.py --language sv --series all
-```
+## Deployment
 
-## 📡 API Endpoints
+The backend runs on a Linux VPS behind Nginx with Let's Encrypt TLS, managed by systemd (`deploy/systemd/sagatoy.service`). The server is hardened with SSH key-only login, two-factor authentication, a non-standard SSH port, UFW and Fail2Ban; scripts and guides are in `deploy/` and `docs/security/`.
 
-| Endpoint               | Method | Description                 |
-| ---------------------- | ------ | --------------------------- |
-| `/api/v1/health`       | GET    | Health check                |
-| `/api/v1/auth/device`  | POST   | Device authentication       |
-| `/api/v1/conversation` | POST   | Voice conversation pipeline |
-| `/api/v1/weather`      | GET    | Weather information         |
-
-## 🔧 Environment Variables
-
-```bash
-# Required
-SECRET_KEY=your-secret-key
-GOOGLE_API_KEY=your-gemini-key
-
-# Optional
-GROQ_API_KEY=your-groq-key
-OLLAMA_URL=http://localhost:11434
-TTS_VOICE_SV=sv-SE-SofieNeural
-TTS_VOICE_EN=en-US-JennyNeural
-```
-
-## 🌟 Roadmap
+## Roadmap
 
 - [x] Backend API with JWT auth
-- [x] STT (Whisper), LLM (Groq/Gemini), TTS (Edge)
-- [x] VPS deployment with SSL
-- [x] SSH 2FA security
-- [x] Swedish story library (12 stories)
-- [ ] Wire up full conversation pipeline
+- [x] STT (Whisper), LLM (Groq/Gemini/Ollama), TTS (Edge)
+- [x] VPS deployment with TLS and SSH 2FA
+- [x] Swedish story generation
+- [x] Raspberry Pi prototype voice loop
+- [ ] Wire up the full conversation pipeline in the backend
 - [ ] ESP32 firmware
 - [ ] Mobile app for parents
 - [ ] Wake word detection
 
-## 📄 License
+## License
 
 Copyright © 2024 Sagatoyai Project. All rights reserved.
-
----
-
-**Made with ❤️ in Sweden - Pioneering AI Toys in the EU**
